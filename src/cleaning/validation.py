@@ -1,5 +1,6 @@
 """End-to-end reproducible data cleaning and DuckDB/Parquet build pipeline."""
 
+import gc
 import json
 from typing import Dict, Any
 import pandas as pd
@@ -85,6 +86,8 @@ def run_cleaning_pipeline(save: bool = True) -> Dict[str, Any]:
 
     # Step 3: Deduplicate on business key `order_id`
     df, dup_audit = deduplicate_orders(df)
+    del raw_orders
+    gc.collect()
 
     # Step 4: Flag and exclude test / QA orders (keeping counts for audit)
     test_mask = df["is_test"].fillna(False) | df["customer_id"].astype("string").str.contains("TEST", case=False, na=False)
@@ -304,6 +307,7 @@ def run_cleaning_pipeline(save: bool = True) -> Dict[str, Any]:
 
         # Build DuckDB analytical warehouse with clean read-only tables
         con = duckdb.connect(str(settings.DUCKDB_PATH))
+        con.execute("SET memory_limit='512MB';")
         con.execute(
             "CREATE OR REPLACE TABLE raw_orders AS SELECT * FROM read_csv_auto(?, sample_size=-1, types={'created_at': 'VARCHAR', 'city': 'VARCHAR', 'order_id': 'VARCHAR'})",
             [str(settings.ORDERS_CSV)],

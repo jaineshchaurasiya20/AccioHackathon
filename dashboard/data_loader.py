@@ -15,11 +15,29 @@ from src.statistics.experiment import analyze_experiment
 from src.statistics.novelty_effect import analyze_novelty_effect
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_resource(show_spinner=False)
 def load_processed_bundle() -> Dict[str, Any]:
-    """Load processed Parquet artifacts (auto-building them if missing)."""
+    """Load processed Parquet artifacts (auto-building them once on fresh deployments).
+
+    Uses `st.cache_resource` so large read-only DataFrames are shared in memory
+    rather than copied per session (keeps Streamlit Community Cloud RAM low).
+    """
     if not settings.DELIVERED_PARQUET.exists() or not settings.DUCKDB_PATH.exists():
-        run_cleaning_pipeline(save=True)
+        required = [
+            settings.ORDERS_CSV,
+            settings.CUSTOMERS_CSV,
+            settings.STORES_CSV,
+            settings.RIDERS_CSV,
+            settings.EXPERIMENT_CSV,
+            settings.COST_SHEET_JSON,
+            settings.RIDER_COST_CSV,
+        ]
+        missing = [str(p.name) for p in required if not p.exists()]
+        if missing:
+            st.error(f"Required raw dataset files are missing from `data/`: {', '.join(missing)}")
+            st.stop()
+        with st.spinner("Initializing Zippto analytical warehouse on first boot (~30–45s)..."):
+            run_cleaning_pipeline(save=True)
 
     delivered = pd.read_parquet(settings.DELIVERED_PARQUET)
     store_nights = pd.read_parquet(settings.STORE_NIGHT_PARQUET)
